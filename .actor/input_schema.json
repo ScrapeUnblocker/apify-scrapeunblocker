@@ -47,6 +47,27 @@
       "description": "A fragment of an API URL the page calls itself, e.g. /api/search. The page is rendered in a real browser and every XHR/fetch response whose URL contains it is returned with the page: xhr (url, method, status, content_type, body), xhr_truncated and html. Up to 20 responses. Useful when a site renders from a JSON API that refuses direct requests. Combine with Browser steps to make the page fire the call. Cannot be combined with Markdown, parsed data or list elements.",
       "editor": "textfield"
     },
+    "screenshot": {
+      "title": "Return a screenshot",
+      "type": "boolean",
+      "description": "If enabled, takes a screenshot of the page as a real browser renders it, after the page loads and after Browser steps (so steps can close a cookie banner first), instead of returning HTML. The image is saved in the run's key-value store; the dataset item holds its screenshot_url, format, width, height and clipped. Charged like an HTML result. Cannot be combined with Markdown, parsed data, list elements or capturing API calls.",
+      "default": false
+    },
+    "screenshot_full_page": {
+      "title": "Screenshot: full page",
+      "type": "boolean",
+      "description": "Used with Return a screenshot: capture the whole scrollable page instead of the visible browser window (1280 x 720). The page is scrolled once first, so images that load on scroll are on it. Pages taller than 16,000 px are cut there (clipped is then true).",
+      "default": false
+    },
+    "screenshot_format": {
+      "title": "Screenshot: image format",
+      "type": "string",
+      "description": "Used with Return a screenshot: PNG (lossless) or JPEG (smaller). A PNG over 10 MB is saved as a JPEG; format says which.",
+      "editor": "select",
+      "default": "png",
+      "enum": ["png", "jpeg"],
+      "enumTitles": ["PNG", "JPEG"]
+    },
     "proxy_country": {
       "title": "Proxy country",
       "type": "string",

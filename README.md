@@ -63,6 +63,7 @@ Returns one dataset item:
 * **Clean Markdown output** for LLMs, AI agents and RAG (`markdown: true`)
 * **Browser steps** — click, type, select, scroll, wait for elements before capturing the page (`steps`)
 * **Discover interactive elements** with ready-to-use selectors (`list_elements: true`)
+* **Screenshots** of the rendered page, the visible window or the full page, PNG or JPEG (`screenshot: true`)
 * Supports Cloudflare, PerimeterX, DataDome, Akamai
 * Built-in rotating proxies
 * Target a specific exit country (`proxy_country`)
@@ -162,6 +163,39 @@ Returns one dataset item:
 
 ---
 
+## 📸 NEW: Take a screenshot of the page (`screenshot`)
+
+Set `screenshot: true` to get an image of the page as our real browser renders it, past the anti-bot protection, instead of the HTML. The screenshot is taken after the page loads and after your `steps`, so steps can close a cookie banner or open a tab first.
+
+```json
+{
+  "url": "https://books.toscrape.com/",
+  "screenshot": true,
+  "screenshot_full_page": true,
+  "screenshot_format": "jpeg"
+}
+```
+
+The image is saved in the run's key-value store (`screenshot.png` or `screenshot.jpg`), and one dataset item links to it:
+
+```json
+{
+  "url": "https://books.toscrape.com/",
+  "screenshot_url": "https://api.apify.com/v2/key-value-stores/<store id>/records/screenshot.jpg",
+  "format": "jpeg",
+  "width": 1263,
+  "height": 2569,
+  "clipped": false
+}
+```
+
+* `screenshot_full_page` (default `false`): the whole scrollable page instead of the visible 1280 x 720 window. The page is scrolled once first, so images that load on scroll are on it. Pages taller than 16,000 px are cut there, and `clipped` is then `true`.
+* `screenshot_format`: `png` (default, lossless) or `jpeg` (smaller). A PNG over 10 MB is saved as a JPEG; `format` says which.
+* Charged like an HTML result. A blocked page or a screenshot that could not be taken is not charged, and a failed browser step goes to the `ERRORS` record, not the dataset.
+* `screenshot` cannot be combined with `markdown`, `parsed_data`, `list_elements` or `capture_xhr`.
+
+---
+
 ## 📥 Input
 
 Raw HTML (default):
@@ -226,6 +260,19 @@ Target a specific exit country (optional):
       ]
     }
   }
+}
+```
+
+**With `screenshot: true`** - one dataset item linking to the image in the run's key-value store (see [Take a screenshot](#-new-take-a-screenshot-of-the-page-screenshot)):
+
+```json
+{
+  "url": "https://example.com",
+  "screenshot_url": "https://api.apify.com/v2/key-value-stores/<store id>/records/screenshot.png",
+  "format": "png",
+  "width": 1280,
+  "height": 720,
+  "clipped": false
 }
 ```
 

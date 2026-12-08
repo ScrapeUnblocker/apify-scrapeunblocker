@@ -53,6 +53,36 @@
         "description": "Explanation sent with data_extracted false",
         "example": "The page was rendered, but no structured data could be extracted from it."
       },
+      "screenshot_url": {
+        "type": "string",
+        "title": "Screenshot",
+        "description": "Link to the page's screenshot in the run's key-value store (present when screenshot is true)",
+        "example": "https://api.apify.com/v2/key-value-stores/abc123/records/screenshot.png"
+      },
+      "format": {
+        "type": "string",
+        "title": "Image format",
+        "description": "png or jpeg (present when screenshot is true; a PNG over 10 MB comes back as jpeg)",
+        "example": "png"
+      },
+      "width": {
+        "type": "integer",
+        "title": "Width (px)",
+        "description": "Screenshot width in pixels (present when screenshot is true)",
+        "example": 1280
+      },
+      "height": {
+        "type": "integer",
+        "title": "Height (px)",
+        "description": "Screenshot height in pixels (present when screenshot is true)",
+        "example": 720
+      },
+      "clipped": {
+        "type": "boolean",
+        "title": "Clipped",
+        "description": "true when a full-page screenshot was cut at 16,000 px (present when screenshot is true)",
+        "example": false
+      },
       "data": {
         "type": "object",
         "title": "Parsed data",
@@ -109,6 +139,42 @@
           "markdown": {
             "label": "Markdown",
             "format": "text"
+          }
+        }
+      }
+    },
+    "screenshot": {
+      "title": "Screenshot",
+      "description": "Screenshot output (screenshot = true)",
+      "transformation": {
+        "fields": ["url", "screenshot_url", "format", "width", "height", "clipped"]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "url": {
+            "label": "Scraped URL",
+            "format": "link"
+          },
+          "screenshot_url": {
+            "label": "Screenshot",
+            "format": "image"
+          },
+          "format": {
+            "label": "Format",
+            "format": "text"
+          },
+          "width": {
+            "label": "Width",
+            "format": "number"
+          },
+          "height": {
+            "label": "Height",
+            "format": "number"
+          },
+          "clipped": {
+            "label": "Clipped",
+            "format": "boolean"
           }
         }
       }

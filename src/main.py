@@ -15,6 +15,15 @@ PARSED_MAX_POLLS = 6
 
 TARGET_GONE = {404, 410}
 
+# A screenshot's image type -> its `format` and the key-value store record it is saved under.
+SCREENSHOT_TYPES = {
+    "image/png": ("png", "screenshot.png"),
+    "image/jpeg": ("jpeg", "screenshot.jpg"),
+}
+
+# Longer than any /getPageSource call runs, so only a hung connection hits it.
+REQUEST_TIMEOUT_S = 300
+
 
 def refusal_code(response):
     """The API's X-SU-Error-Code when it refused this URL outright, else None.
@@ -25,6 +34,14 @@ def refusal_code(response):
     if response is None or not 400 <= response.status_code < 500:
         return None
     return (response.headers.get("X-SU-Error-Code") or "").strip() or None
+
+
+def header_int(response, name):
+    """An integer response header, or None when it is missing or not a number."""
+    try:
+        return int(response.headers.get(name, ""))
+    except (TypeError, ValueError):
+        return None
 
 
 def target_gone_status(response):
@@ -56,13 +73,19 @@ async def main():
         steps = input_data.get("steps") or None
         proxy_country = (input_data.get("proxy_country") or "").strip()
         capture_xhr = (input_data.get("capture_xhr") or "").strip()
+        screenshot = bool(input_data.get("screenshot", False))
+        screenshot_full_page = bool(input_data.get("screenshot_full_page", False))
+        screenshot_format = (input_data.get("screenshot_format") or "png").strip().lower()
 
         if not url:
             raise Exception("Missing 'url' input")
 
         # The API refuses these combinations (422): each one returns its own format.
         error = None
-        if capture_xhr and (markdown or parsed_data or list_elements):
+        if screenshot and (markdown or parsed_data or list_elements or capture_xhr):
+            error = ("A screenshot cannot be combined with Markdown, parsed data, list elements or "
+                     "capturing API calls: it returns an image. Turn the other one off.")
+        elif capture_xhr and (markdown or parsed_data or list_elements):
             error = ("Capturing the page's API calls cannot be combined with Markdown, parsed data "
                      "or list elements: it returns its own format. Turn the other one off.")
         elif markdown and (parsed_data or list_elements):
@@ -98,9 +121,14 @@ async def main():
         if capture_xhr:
             # The page's own XHR/fetch responses whose URL contains this fragment.
             params["capture_xhr"] = capture_xhr
+        if screenshot:
+            # The answer is the image itself (image/png or image/jpeg).
+            params["screenshot"] = "true"
+            params["screenshot_full_page"] = "true" if screenshot_full_page else "false"
+            params["screenshot_format"] = screenshot_format
 
         # parsed_data mode may need extra polls for the 202 "processing" state;
-        # HTML and Markdown modes keep the original single-immediate-retry behaviour.
+        # HTML, Markdown and screenshot modes keep the original single-immediate-retry behaviour.
         # Steps are non-idempotent (a step may submit a form), so they run once.
         max_attempts = PARSED_MAX_POLLS if parsed_data else 2
         if steps:
@@ -113,6 +141,7 @@ async def main():
                 headers=headers,
                 params=params,
                 verify=False,
+                timeout=REQUEST_TIMEOUT_S,
             )
 
             # A missing target page or an outright refusal is final: retrying
@@ -141,6 +170,21 @@ async def main():
                 err = {"error": "step_failed", "detail": response.text[:500]}
             print(f"⚠️ Step {err.get('step_index')} ({err.get('action')}) failed: {err.get('reason')}")
             await Actor.set_value("OUTPUT", json.dumps(err, ensure_ascii=False), content_type="application/json")
+            if screenshot:
+                # No screenshot was taken: a failed input, so ERRORS and not the dataset.
+                # An invalid step list comes back as {"detail": {...}}.
+                step = err.get("detail") if isinstance(err.get("detail"), dict) else err
+                index = step.get("step_index")
+                label = f"browser step {index + 1}" if isinstance(index, int) else "a browser step"
+                if step.get("action"):
+                    label += f" ({step['action']})"
+                reason = step.get("reason") or step.get("detail") or step.get("error")
+                await Actor.set_value("ERRORS", [{"url": url, "error": f"{label[0].upper()}{label[1:]} failed: {reason}",
+                                                  "step_error": err}])
+                await Actor.set_status_message(
+                    f"0 results; {label} failed, not charged - see the ERRORS record",
+                    is_terminal=True)
+                return
             await Actor.push_data({"url": url, "step_error": err})
             return
 
@@ -166,8 +210,13 @@ async def main():
             error = (f"The page does not exist: the site answered HTTP {gone}. This is the site's "
                      "own answer, not a block - retrying returns the same result.")
             print(f"⚠️ {error}")
-            response.encoding = "utf-8"
-            await Actor.set_value("OUTPUT", response.text, content_type=response.headers.get("Content-Type", "text/html"))
+            if screenshot:
+                # The image shows the site's own error page.
+                await Actor.set_value("OUTPUT", response.content,
+                                      content_type=response.headers.get("Content-Type", "image/png"))
+            else:
+                response.encoding = "utf-8"
+                await Actor.set_value("OUTPUT", response.text, content_type=response.headers.get("Content-Type", "text/html"))
             await Actor.set_value("ERRORS", [{"url": url, "error": error, "origin_status": gone}])
             await Actor.set_status_message(
                 f"0 results; the page does not exist (HTTP {gone}), not charged - see the ERRORS record")
@@ -177,9 +226,33 @@ async def main():
         if response is None or response.status_code != 200:
             status = response.status_code if response is not None else "no response"
             body = response.text[:500] if response is not None else ""
+            await Actor.set_status_message(
+                f"Failed after {max_attempts} attempts: HTTP {status} - {body[:300]}", is_terminal=True)
             raise Exception(f"❌ ScrapeUnblocker failed after {max_attempts} attempts. Final status code: {status}. Response: {body}")
 
-        if capture_xhr:
+        if screenshot:
+            content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if content_type not in SCREENSHOT_TYPES:
+                error = f"The API answered with {content_type or 'no content type'} instead of a screenshot."
+                await Actor.set_status_message(error, is_terminal=True)
+                raise Exception(f"❌ {error}")
+            # The API may return a JPEG for a PNG request (a PNG over its size limit).
+            image_format, key = SCREENSHOT_TYPES[content_type]
+            store = await Actor.open_key_value_store()
+            await store.set_value(key, response.content, content_type=content_type)
+            item = {
+                "url": url,
+                "screenshot_url": await store.get_public_url(key),
+                "format": image_format,
+                "width": header_int(response, "X-Screenshot-Width"),
+                "height": header_int(response, "X-Screenshot-Height"),
+                "clipped": (response.headers.get("X-Screenshot-Clipped") or "").lower() == "true",
+            }
+            await Actor.set_value("OUTPUT", json.dumps(item, ensure_ascii=False),
+                                  content_type="application/json")
+            await Actor.push_data(item)
+            print(f"✅ Screenshot {item['width']}x{item['height']} {image_format} saved as {key}")
+        elif capture_xhr:
             # API returns { "html", "xhr": [...], "xhr_truncated", "proxy" }.
             payload = response.json()
             item = {
